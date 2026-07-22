@@ -14,7 +14,7 @@ gf_helper_stash_preview_content() {
 
     STASH_ID="$(echo "$1" | cut -d':' -f1)"
 
-    git stash show -p "$STASH_ID" | gf_diff_renderer
+    gf_git_command_with_header 1 stash show -p "$STASH_ID" | gf_diff_renderer
   fi
 }
 
