@@ -110,6 +110,10 @@ Simply install and run `git fuzzy` and you can begin using the menu.
 
     Interactively select and open/diff GitHub pull requests.
 
+- `git fuzzy actions` (or `git fuzzy` -> `actions`)
+
+    Browse recent GitHub Actions workflow runs, drill into jobs, and open or follow logs.
+
 ## Useful Information
 
 All items from the menu can be accessed via the CLI by running `git fuzzy <command>`. Many of the commands simply pass on additional CLI args to the underlying commands. (e.g. `git fuzzy diff a b -- XYZ` uses the args you provided in the listing and preview)
@@ -131,7 +135,9 @@ For the ideal experience, install the following optional tools to your `PATH`:
 export GF_GREP_COLOR='1;30;48;5;15'
 ```
 
-If provided, `GF_PREFERRED_PAGER` is used as a way to decorate diffs. Otherwise, `diff-so-fancy`, then `delta` are tried before using raw diffs. **Remember to adequately quote this value as it's subject to string splitting.**
+If `diff.external` is set in your git config (e.g. `difftastic`), `git fuzzy` respects it and skips `delta`/`diff-so-fancy` entirely, since the external tool is already handling diff rendering. For `difft` specifically, colors are forced via `DFT_COLOR=always` and the preview column width is passed via `DFT_WIDTH` so side-by-side output fits correctly.
+
+If provided, `GF_PREFERRED_PAGER` is used as a way to decorate diffs, taking priority over everything including `diff.external`. Otherwise, `diff-so-fancy`, then `delta` are tried before using raw diffs. **Remember to adequately quote this value as it's subject to string splitting.**
 
 ```bash
 export GF_PREFERRED_PAGER="delta --theme=gruvbox --highlight-removed -w __WIDTH__"
@@ -263,6 +269,19 @@ export GIT_FUZZY_STATUS_ADD_KEY='Ctrl-A'
 export GIT_FUZZY_PREVIEW_WRAP_KEY='Ctrl-W' # default: Alt-W
 export GIT_FUZZY_PREVIEW_SIZE_INCREASE_KEY='Alt-+' # default: Alt-=
 export GIT_FUZZY_PREVIEW_SIZE_DECREASE_KEY='Alt-_' # default: Alt--
+```
+
+The `status` subcommand supports the following keybinding overrides (defaults shown):
+
+```bash
+export GIT_FUZZY_STATUS_ADD_KEY='Alt-S'       # stage selected file(s)
+export GIT_FUZZY_STATUS_RESET_KEY='Alt-R'     # unstage selected file(s)
+export GIT_FUZZY_STATUS_DISCARD_KEY='Alt-U'   # discard changes to selected file(s)
+export GIT_FUZZY_STATUS_AMEND_KEY='Alt-M'     # amend last commit with staged changes
+export GIT_FUZZY_STATUS_COMMIT_KEY='Alt-C'    # open commit editor
+export GIT_FUZZY_STATUS_EDIT_KEY='Alt-E'      # open selected file(s) in $EDITOR
+export GIT_FUZZY_STATUS_ADD_PATCH_KEY='Alt-P' # stage selected file(s) interactively (patch mode)
+export GIT_FUZZY_STATUS_DIFF_KEY='Alt-I'      # inspect full diff of focused file in pager
 ```
 
 If you are using nano as your default editor, you need to pass `/dev/tty` as stdin otherwise you may receive an error similar to `Too many errors from stdintor to close the file...`:

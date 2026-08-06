@@ -47,6 +47,7 @@ gf_source_helper() {
     status_*)         source_lib modules/helpers/status.sh ;;
     stash_*)          source_lib modules/helpers/stash.sh ;;
     pr_*)             source_lib modules/helpers/gh/pr.sh ;;
+    actions_*)        source_lib modules/helpers/gh/actions.sh ;;
     *)                : ;;                                              # unknown -> gf_run errors
   esac
 }
@@ -73,6 +74,7 @@ gf_source_for() {
     status)           source_lib snapshot.sh; source_lib modules/status.sh ;;
     stash)            source_lib modules/stash.sh ;;
     pr)               source_lib modules/gh/pr.sh ;;
+    actions)          source_lib modules/gh/actions.sh ;;
     *)                : ;;                  # unknown -> gf_run emits "not found" using CORE only
   esac
 }
@@ -94,6 +96,10 @@ if [ "$1" != helper ]; then
     gf_log_error "not in git repo"
     exit 1
   fi
+
+  # Resolve repo-specific diff tooling once in the parent; helper subprocesses
+  # inherit it instead of forking `git config` on the hot path.
+  gf_load_diff_external
 
   if ! type fzf >/dev/null 2>&1; then
     # shellcheck disable=2016

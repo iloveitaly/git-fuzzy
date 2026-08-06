@@ -46,12 +46,12 @@ Roles and relationships, not a tree. What each part is *for*:
 
 - **`bin/git-fuzzy`** — the only executable. Home of entry, dispatch (`gf_run`), selective sourcing (`gf_source_for` / `gf_source_helper`), and the invariant block.
 - **`lib/modules/<cmd>.sh`** — the interactive UI shell, ONE per user command. Owns the fzf invocation (PARENT side).
-- **`lib/modules/helpers/<cmd>.sh`** — pure stdout-producing helper functions, no fzf (HELPER side / hot path).
+- **`lib/modules/helpers/<cmd>.sh`** — helper subprocess functions, no fzf (HELPER side / hot path). List and preview helpers produce stdout; action helpers may invoke git, pagers, or external CLIs.
 - **CORE libs** `lib/core.sh`, `lib/utils.sh`, `lib/debug.sh` — sourced first; order is load-bearing (see Dispatch Model).
 - **`lib/load-configs.sh`** — knob defaults plus per-repo override layering (see Config Contract).
 - **`lib/modules/main.sh`** — builds the top-level menu (the `gf_menu` surface).
 - **`lib/modules/helpers/generic.sh`** — cross-module helper infra (debounce / reload machinery).
-- **GitHub-PR integration** mirrors the module/helper split — a role, not an enumeration.
+- **GitHub integrations** mirror the module/helper split under `modules/gh/` and `modules/helpers/gh/`. PRs provide diff/merge workflows; Actions drills from workflow runs into jobs and logs.
 
 **Selective sourcing ties roles to perf.** `gf_source_for` sources a single module (helpers source exactly one file; top-level commands may also pull transitive deps), **mirroring `gf_run` routing**. Helpers route through `gf_source_helper`, a `case` on the **name prefix** that sources exactly ONE helper file. **Prefix order is load-bearing — specific before general** (e.g. `diff_checkout_*` before `diff_*`). WHY: bulk-sourcing every module would dominate hot-path cost; selective sourcing avoids it.
 
@@ -61,10 +61,10 @@ This is where the design actually lives. Spend the words here.
 
 **The three roles.** Three roles repeat across every command:
 - **module** = interactive UI shell (owns fzf).
-- **helper** = pure stdout producer (no fzf).
+- **helper** = subprocess-side function (no fzf); list/preview helpers produce stdout, while action helpers perform the requested operation.
 - **`*_menu_content`** = the fzf list builder; its sibling **`*_preview_content`** builds the preview pane for the focused row.
 
-**Modules NEVER call helpers in-process.** They **re-enter the binary as a subprocess**: `git fuzzy helper <cmd>_<sub> ARGS`. It is a process boundary, not a function call. `{1}` / `{q}` / `{+2..}` are fzf field/query placeholders (focused field, query string, selected rows) that fzf substitutes into the helper command line.
+**Modules NEVER call helpers in-process.** They **re-enter the binary as a subprocess**: `git fuzzy helper <cmd>_<sub> ARGS`. It is a process boundary, not a function call—even for the initial list piped into fzf. `{1}` / `{q}` / `{+2..}` are fzf field/query placeholders (focused field, query string, selected rows) that fzf substitutes into the helper command line.
 
 **`gf_<cmd>` is a pipeline:** emit list | `gf_fzf_<cmd>` | interpret selection.
 
@@ -117,8 +117,8 @@ The `<cmd>_` segment is **load-bearing twice**: it routes `gf_run` dispatch AND 
 
 **Knob categories** (categories with a few examples, not an inventory):
 - **FZF layout / sizing** — window dimensions, preview geometry.
-- **External-tool styling** — `GF_BAT_*`, `GF_GREP_COLOR`, `GF_PREFERRED_PAGER`.
-- **git-cmd params** — `GF_LOG_MENU_PARAMS`, `GF_REFLOG_MENU_PARAMS`, `GF_DIFF_*_DEFAULTS`, `GF_GH_PR_FORMAT`, `GF_BASE_REMOTE` / `GF_BASE_BRANCH`.
+- **External-tool styling** — `GF_BAT_*`, `GF_GREP_COLOR`, `GF_PREFERRED_PAGER`; repo-specific `diff.external` is resolved once by the parent and exported to helpers.
+- **git-cmd params** — `GF_LOG_MENU_PARAMS`, `GF_REFLOG_MENU_PARAMS`, `GF_DIFF_*_DEFAULTS`, GitHub PR/Actions formats and limits, `GF_BASE_REMOTE` / `GF_BASE_BRANCH`.
 - **Behavior toggles** — `GF_STATUS_WATCH`, `GF_RELOAD_DEBOUNCE`, `GF_SNAPSHOT_DIRECTORY`.
 - **Debug.**
 
@@ -126,17 +126,19 @@ The `<cmd>_` segment is **load-bearing twice**: it routes `gf_run` dispatch AND 
 
 The real ones, ordered most-likely-to-be-wrongly-optimized first.
 
-**The reload tradeoff (the big one).** `reload-sync` **blocks** input until the git stream completes (typing lag on large repos) but **preserves `--multi`** across the reload (via `--id-nth` re-matching). Async `reload` **unblocks early** (no lag) but does **not** preserve `--multi`. The split: the 5 live-filter commands use the async path; action-driven commands (`status`, `stash`, `branch`, `diff`) use `reload-sync`; `status`/`stash`/`branch` pair it with `+clear-multi`.
+**The reload tradeoff (the big one).** `reload-sync` **blocks** input until the git stream completes (typing lag on large repos) but **preserves `--multi`** across the reload (via `--id-nth` re-matching). Async `reload` **unblocks early** (no lag) but does **not** preserve `--multi`. The split: the 5 live-filter commands use the async path; git-mutating action commands (`status`, `stash`, `branch`, `diff`) use `reload-sync`; `status`/`stash`/`branch` pair it with `+clear-multi`. The single-selection, network-backed Actions run/job lists use async manual reloads.
 
 **Accepted regression (do not "fix").** On the 5 live-filter commands, typing after selecting **clears the selection**. This is deliberately accepted: lag was the dominant cost, and these are filter-to-one-then-act flows. Do not switch them to `reload-sync` to "preserve selection."
 
 **Live-filter ≠ fuzzy filter.** For the 5 live-filter commands, the typed `{q}` is passed as **real git args into `*_menu_content`, which RE-RUNS git server-side**; fzf's own matcher is **bypassed** for these 5. Every other module does plain client-side fzf fuzzy over a static list.
 
-**The `change:` marker.** The live-filter set is **exactly `{log, reflog, show, diff-direct, diff-checkout}`** — the only 5 with a `change:` binding. `click-header:` / `backward-eof:` are immediate sync reloads that appear in the 5 AND in `status` / `diff` / `stash` / `branch`; **alone they do not make a live-filter — only `change:` does.** Mechanism precision: a `change:` binding fires `execute-silent(...debounced_reload...&)`, and the POST happens *inside* the debounce via curl. Only the action-driven commands carry a literal `reload-sync(...)+clear-multi` binding.
+**The `change:` marker.** The live-filter set is **exactly `{log, reflog, show, diff-direct, diff-checkout}`** — the only 5 with a `change:` binding. `click-header:` / `backward-eof:` also appear on non-live-filter menus: git-local action menus reload synchronously, while the network-backed Actions menus reload asynchronously. **Those bindings alone do not make a live-filter — only `change:` does.** Mechanism precision: a `change:` binding fires `execute-silent(...debounced_reload...&)`, and the POST happens *inside* the debounce via curl. Only the git-mutating action commands carry a literal `reload-sync(...)+clear-multi` binding.
 
 **bc / math forks.** `bc -l` (via `run_bc_program`, `core.sh`) is the **only** math fork. Geometry predicates `is_vertical` / `particularly_small_screen` memoize into `__GF_*` sentinels. **Source-time bc forks are gone; bc still forks once lazily at runtime.** Never write "forks eliminated" — that is false.
 
 **status_watch is a different paradigm.** `gf_helper_status_watch` (`helpers/status.sh`) is an fs-watch loop (`fswatch` / `inotifywait`), launched once via fzf `start:`. It POSTs `reload-sync` on file change, self-terminates on fzf exit, and is disabled via `GF_STATUS_WATCH=0`. It is **NOT keystroke-driven** — do not lump it in with debounce / live-filter.
+
+**PR refresh is another separate paradigm.** The PR parent owns a random fzf listen port and a 30-second background loop that POSTs an async reload; it kills and waits for that loop when fzf exits. The explicit PR refresh binding uses the same list helper. This is network polling, not the generic keystroke debounce or the status filesystem watcher.
 
 **Two hand-synced `case`s.** `gf_source_for` (source) vs `gf_source_helper` (dispatch). Miss one and the command **silently fails to dispatch** — no error message. (See the Add-a-Command recipe.)
 
@@ -153,8 +155,8 @@ The real ones, ordered most-likely-to-be-wrongly-optimized first.
 ## Add-a-Command Recipe
 
 **Add-a-command `<cmd>` — the 6 required touch-points (ordered checklist):**
-1. `lib/modules/<cmd>.sh` — `gf_fzf_<cmd>` + `gf_<cmd>`.
-2. `lib/modules/helpers/<cmd>.sh` — the list builder `gf_helper_<cmd>_menu_content`, the preview builder `gf_helper_<cmd>_preview_content`, an inspect/interpret helper, plus the git-action helpers.
+1. `lib/modules/<cmd>.sh` (or the relevant namespace such as `modules/gh/`) — `gf_fzf_<cmd>` + `gf_<cmd>`.
+2. `lib/modules/helpers/<cmd>.sh` (using the same namespace) — the list builder `gf_helper_<cmd>_menu_content`, the preview builder `gf_helper_<cmd>_preview_content`, an inspect/interpret helper, plus the git-action helpers.
 3. `bin/git-fuzzy` `gf_source_for()` case.
 4. `bin/git-fuzzy` `gf_source_helper()` case — **specific prefixes before broad** (`diff_checkout_*` before `diff_*`).
 5. `lib/modules/helpers.sh` full-source manifest line.

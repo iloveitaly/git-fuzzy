@@ -21,7 +21,10 @@ if [ -z "$GF_FZF_DEFAULTS_SET" ]; then
   if [ -z "$GIT_FUZZY_FZF_DEFAULT_OPTS" ]; then
     export FZF_DEFAULT_OPTS="\
       $FZF_DEFAULT_OPTS \
-      --border \
+      --style=minimal \
+      --border=none \
+      --padding=0 \
+      --margin=0 \
       --layout=reverse \
       --bind 'ctrl-space:toggle-preview' \
       --bind 'ctrl-j:down' \
@@ -89,13 +92,15 @@ preview_window_size_and_direction() {
   if [ "$(is_vertical)" = '1' ]; then
     PREVIEW_DIRECTION="$GF_VERTICAL_PREVIEW_LOCATION"
     PREVIEW_SIZE="$(run_bc_program "$GF_VERTICAL_PREVIEW_PERCENT_CALCULATION")"
+    PREVIEW_BORDER="border-top"
   else
     PREVIEW_DIRECTION="$GF_HORIZONTAL_PREVIEW_LOCATION"
     PREVIEW_SIZE="$(run_bc_program "$GF_HORIZONTAL_PREVIEW_PERCENT_CALCULATION")"
+    PREVIEW_BORDER="border-left"
   fi
 
   # NB: round the `bc -l` result
-  echo "--preview-window=$PREVIEW_DIRECTION:${PREVIEW_SIZE%%.*}%"
+  echo "--preview-window=$PREVIEW_DIRECTION:${PREVIEW_SIZE%%.*}%:$PREVIEW_BORDER"
 }
 
 preview_window_dimension() {
@@ -267,13 +272,27 @@ gf_go_to_git_root_directory() {
   cd "${git_root_directory}"
 }
 
+gf_load_diff_external() {
+  if [ -z "${__GF_DIFF_EXTERNAL_LOADED+X}" ]; then
+    if [ -z "$GF_DIFF_EXTERNAL" ]; then
+      GF_DIFF_EXTERNAL="$(git config --get diff.external 2>/dev/null)"
+    fi
+    export GF_DIFF_EXTERNAL
+    export __GF_DIFF_EXTERNAL_LOADED="YES"
+  fi
+}
+
 gf_diff_renderer() {
+  gf_load_diff_external
+
   if [ -n "$GF_PREFERRED_PAGER" ]; then
     if [ -n "$FZF_PREVIEW_COLUMNS" ]; then
       cat - | ${GF_PREFERRED_PAGER//__WIDTH__/$FZF_PREVIEW_COLUMNS}
     else
       cat - | ${GF_PREFERRED_PAGER//__WIDTH__/$WIDTH}
     fi
+  elif [ -n "$GF_DIFF_EXTERNAL" ]; then
+    cat -
   elif type delta >/dev/null 2>&1; then
     if [ -n "$FZF_PREVIEW_COLUMNS" ]; then
       cat - | delta --paging=never --width "$FZF_PREVIEW_COLUMNS"
@@ -371,12 +390,22 @@ gf_git_command() {
 gf_git_command_with_header() {
   NUM="$1"
   shift
+  gf_load_diff_external
   printf "%s" "$GRAY" "$BOLD" '$ ' "$CYAN" "$BOLD" "git $(quote_params "$@")" "$NORMAL"
   # shellcheck disable=2034
   for i in $(seq 1 "$NUM"); do
     echo
   done
-  git -c color.ui=always "$@"
+  if [[ "$GF_DIFF_EXTERNAL" == *difft* ]]; then
+    local dft_width="${FZF_PREVIEW_COLUMNS:-$WIDTH}"
+    if [ -n "$dft_width" ]; then
+      DFT_COLOR=always DFT_WIDTH="$dft_width" git -c color.ui=always "$@"
+    else
+      DFT_COLOR=always git -c color.ui=always "$@"
+    fi
+  else
+    git -c color.ui=always "$@"
+  fi
 }
 
 gf_git_command_with_header_default_parameters() {
@@ -386,13 +415,23 @@ gf_git_command_with_header_default_parameters() {
   shift
   SUB_COMMAND="$1"
   shift
+  gf_load_diff_external
   printf "%s" "$GRAY" "$BOLD" '$ ' "$CYAN" "$BOLD" "git $SUB_COMMAND $(quote_params "$@")" "$NORMAL"
   # shellcheck disable=2034
   for i in $(seq 0 "$NUM"); do
     [ "$i" -gt 0 ] && echo
   done
   gf_log_command_string "git -c color.ui=always '$SUB_COMMAND' $DEFAULT_SUBCOMMAND_PARAMETERS $(quote_params "$@")"
-  eval "git -c color.ui=always '$SUB_COMMAND' $DEFAULT_SUBCOMMAND_PARAMETERS $(quote_params "$@")"
+  if [[ "$GF_DIFF_EXTERNAL" == *difft* ]]; then
+    local dft_width="${FZF_PREVIEW_COLUMNS:-$WIDTH}"
+    if [ -n "$dft_width" ]; then
+      eval "DFT_COLOR=always DFT_WIDTH=$dft_width git -c color.ui=always '$SUB_COMMAND' $DEFAULT_SUBCOMMAND_PARAMETERS $(quote_params "$@")"
+    else
+      eval "DFT_COLOR=always git -c color.ui=always '$SUB_COMMAND' $DEFAULT_SUBCOMMAND_PARAMETERS $(quote_params "$@")"
+    fi
+  else
+    eval "git -c color.ui=always '$SUB_COMMAND' $DEFAULT_SUBCOMMAND_PARAMETERS $(quote_params "$@")"
+  fi
 }
 
 gf_quit() {

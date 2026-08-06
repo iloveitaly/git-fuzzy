@@ -21,6 +21,7 @@ gf_menu_content() {
     echo "header ${YELLOW}-- 🚧 ${CYAN}${BOLD}GitHub${NORMAL}${YELLOW} 🚧 --${NORMAL}"
     echo
     gf_menu_item "pr" "browse and see diffs of pull requests"
+    gf_menu_item "actions" "browse recent GitHub Actions runs"
   fi
 }
 

@@ -56,14 +56,30 @@ fi
 
 # -- Configuring `git`: --
 
+# `diff.external` is loaded once by the validated parent and exported to helpers.
+# Keeping the git-config lookup out of this always-sourced file protects the
+# helper hot path; core helpers lazily fall back to the same lookup when invoked
+# directly without a parent.
+
 if [ -z "$GF_DIFF_SEARCH_DEFAULTS" ]; then
   export GF_DIFF_SEARCH_DEFAULTS="-G"
 fi
 
 if [ -z "$GF_GH_PR_FORMAT" ]; then
-  export GF_GH_PR_FORMAT='{{range .}}{{tablerow (printf "#%v" .number) .title (timeago .updatedAt)}}{{end}}'
+  export GF_GH_PR_FORMAT='{{range .}}{{$icon := "·"}}{{$hasChecks := false}}{{$pending := false}}{{$failing := false}}{{range .statusCheckRollup}}{{$hasChecks = true}}{{if eq .__typename "CheckRun"}}{{if ne .status "COMPLETED"}}{{$pending = true}}{{else if or (eq .conclusion "FAILURE") (eq .conclusion "STARTUP_FAILURE") (eq .conclusion "TIMED_OUT") (eq .conclusion "ACTION_REQUIRED") (eq .conclusion "CANCELLED")}}{{$failing = true}}{{end}}{{else if eq .__typename "StatusContext"}}{{if eq .state "PENDING"}}{{$pending = true}}{{else if or (eq .state "FAILURE") (eq .state "ERROR")}}{{$failing = true}}{{end}}{{end}}{{end}}{{if $failing}}{{$icon = "❌"}}{{else if $pending}}{{$icon = "🔄"}}{{else if $hasChecks}}{{$icon = "✅"}}{{end}}{{tablerow $icon (printf "#%v" .number) .title (timeago .updatedAt)}}{{end}}'
 fi
 
+if [ -z "$GF_GH_ACTIONS_FORMAT" ]; then
+  export GF_GH_ACTIONS_FORMAT='{{range .}}{{$icon := "⏳"}}{{if eq .status "in_progress"}}{{$icon = "🔄"}}{{else if eq .conclusion "success"}}{{$icon = "✅"}}{{else if eq .conclusion "failure"}}{{$icon = "❌"}}{{else if eq .conclusion "cancelled"}}{{$icon = "🚫"}}{{else if or (eq .conclusion "skipped") (eq .conclusion "neutral")}}{{$icon = "⏭"}}{{end}}{{tablerow $icon (timeago .updatedAt) .workflowName .headBranch .displayTitle (printf "%.0f" .databaseId)}}{{end}}'
+fi
+
+if [ -z "$GF_GH_ACTIONS_JOBS_FORMAT" ]; then
+  export GF_GH_ACTIONS_JOBS_FORMAT='{{range .jobs}}{{$icon := "⏳"}}{{if eq .status "in_progress"}}{{$icon = "🔄"}}{{else if eq .conclusion "success"}}{{$icon = "✅"}}{{else if eq .conclusion "failure"}}{{$icon = "❌"}}{{else if eq .conclusion "cancelled"}}{{$icon = "🚫"}}{{else if or (eq .conclusion "skipped") (eq .conclusion "neutral")}}{{$icon = "⏭"}}{{end}}{{tablerow $icon (printf "%.0f" .databaseId) .name}}{{end}}'
+fi
+
+if [ -z "$GF_GH_ACTIONS_LIMIT" ]; then
+  export GF_GH_ACTIONS_LIMIT="10"
+fi
 if [ -z "$GF_LOG_MENU_PARAMS" ]; then
   export GF_LOG_MENU_PARAMS='--pretty=oneline --abbrev-commit'
 fi

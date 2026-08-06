@@ -13,3 +13,4 @@
 . "$git_fuzzy_dir/lib/modules/helpers/stash.sh"
 
 . "$git_fuzzy_dir/lib/modules/helpers/gh/pr.sh"
+. "$git_fuzzy_dir/lib/modules/helpers/gh/actions.sh"
