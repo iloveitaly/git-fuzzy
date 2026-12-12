@@ -38,7 +38,7 @@ gf_fzf_status() {
             --expect="$(lowercase "$GIT_FUZZY_STATUS_EDIT_KEY"),$(lowercase "$GIT_FUZZY_STATUS_COMMIT_KEY"),$(lowercase "$GIT_FUZZY_STATUS_ADD_PATCH_KEY")" \
             --nth=2 \
             --preview 'git fuzzy helper status_preview_content {1} {2} {4}' \
-            --bind 'start:execute-silent(git fuzzy helper status_watch $FZF_PORT > /dev/null 2>&1 &)' \
+            --bind 'start:execute-silent(git fuzzy helper status_watch $FZF_PORT $PPID < /dev/null > /dev/null 2>&1 &)' \
             --bind "click-header:$passive_reload" \
             --bind "backward-eof:$passive_reload" \
             --bind "$(gf_inspect_binding status_diff '{1}' '{2}' '{4}')" \
